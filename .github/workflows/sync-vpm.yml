@@ -1,0 +1,93 @@
+name: Sync & Publish VPM Repository
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream CoplayDev/unity-mcp branch or tag"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compute Pages URLs
+        id: meta
+        shell: bash
+        run: |
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          OWNER_LOWER="${OWNER,,}"
+          PAGES_BASE="https://${OWNER_LOWER}.github.io/${REPO}"
+          echo "repo_url=${PAGES_BASE}/index.json" >> "$GITHUB_OUTPUT"
+          echo "upstream_ref=${{ github.event.inputs.upstream_ref || 'main' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch existing VPM index if present
+        shell: bash
+        run: |
+          mkdir -p .cache
+          curl -fsSL "${{ steps.meta.outputs.repo_url }}" -o .cache/existing-index.json || rm -f .cache/existing-index.json
+
+      - name: Build VPM package and listing
+        id: build
+        shell: bash
+        run: |
+          python scripts/build_vpm.py \
+            --ref "${{ steps.meta.outputs.upstream_ref }}" \
+            --repo-url "${{ steps.meta.outputs.repo_url }}" \
+            --github-release-repo "${{ github.repository }}" \
+            --existing-index .cache/existing-index.json
+
+      - name: Publish GitHub Release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${{ steps.build.outputs.tag }}"
+          ZIP_PATH="${{ steps.build.outputs.zip_path }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_PATH" --clobber
+          else
+            gh release create "$TAG" "$ZIP_PATH" \
+              --title "MCP for Unity ${{ steps.build.outputs.version }} (VPM)" \
+              --notes "Automated VPM package build from CoplayDev/unity-mcp (${{ steps.meta.outputs.upstream_ref }})."
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

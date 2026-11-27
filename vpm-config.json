@@ -1,0 +1,10 @@
+{
+  "upstreamRepo": "https://github.com/CoplayDev/unity-mcp.git",
+  "upstreamSubdir": "MCPForUnity",
+  "upstreamRef": "main",
+  "repoId": "com.lunarstarfurry.unity-mcp.vpm",
+  "repoName": "MCP for Unity (VPM)",
+  "repoAuthor": "LunarstarFurry (packaging CoplayDev/unity-mcp)",
+  "repoUrl": "https://lunarstarfurry.github.io/Unity-MCP-VPM/index.json",
+  "vpmDependencies": {}
+}
